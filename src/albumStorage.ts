@@ -19,7 +19,7 @@ export interface AlbumStorage {
   summaries(catalog: AlbumCatalog): Promise<AlbumSummary[]>;
   openAlbum(album: AlbumPointer): Promise<ComicProject>;
   save(projects: readonly LocalAlbum[], base: AlbumCatalog | undefined, previous: ReadonlyMap<string, ComicProject>): Promise<AlbumCatalog>;
-  migrate(projects: readonly ComicProject[], fingerprint: string): Promise<AlbumCatalog>;
+  migrate(projects: readonly ComicProject[], fingerprint: string, verifySource?: () => Promise<void>): Promise<AlbumCatalog>;
   checkpoints(): Promise<Checkpoint[]>;
 }
 
@@ -168,7 +168,7 @@ export function createAlbumStorage(factory: IDBFactory): AlbumStorage {
         return next;
       });
     },
-    async migrate(projects, fingerprint) {
+    async migrate(projects, fingerprint, verifySource) {
       // Stage each album separately. The original remains the recovery source until a complete manifest is published.
       if (new Set(projects.map(project => project.id)).size !== projects.length) throw new Error("Duplicate legacy album IDs");
       const initial = await catalog();
@@ -210,6 +210,7 @@ export function createAlbumStorage(factory: IDBFactory): AlbumStorage {
         if (JSON.stringify(restored) !== JSON.stringify(expected)) throw new Error("Album migration verification failed");
       }
 
+      await verifySource?.();
       return transact(["catalog"], "readwrite", async store => {
         const metadata = store("catalog");
         const current: Manifest | undefined = await request(metadata.get(MANIFEST));
