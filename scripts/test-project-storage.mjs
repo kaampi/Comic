@@ -149,6 +149,31 @@ try {
   assert.equal(count, 1, "identical bytes share one Blob across projects and media aliases");
   console.log("PASS: migration resumes after a per-album interruption, keeps the source, deduplicates bytes and loads album contents on demand");
 
+  // Simulate an older tab changing the legacy source while migration stages albums.
+  setFactory();localStorage.setItem(legacyKey, legacy);
+  const changedLegacy = JSON.stringify([{ ...project, title: "Edited in an older tab" }]);
+  IDBObjectStore.prototype.put = function (...args) {
+    const pending = originalPut.apply(this, args);
+    if (this.name === "catalog" && args[1] === "migration") localStorage.setItem(legacyKey, changedLegacy);
+    return pending;
+  };
+  try {
+    await assert.rejects(loadProjectCatalog(), error => error instanceof ProjectStorageError && error.failure.reason === "conflict");
+    assert.equal(localStorage.getItem(legacyKey), changedLegacy);
+    const migrationDb = await new Promise(resolve => {
+      const pending = indexedDB.open("comicbook-ai.album-records");
+      pending.onsuccess = () => resolve(pending.result);
+    });
+    try {
+      const published = await new Promise(resolve => {
+        const pending = migrationDb.transaction("catalog").objectStore("catalog").get("collection");
+        pending.onsuccess = () => resolve(pending.result);
+      });
+      assert.equal(published, undefined, "a changed legacy source must not publish the stale catalog");
+    } finally { migrationDb.close(); }
+  } finally { IDBObjectStore.prototype.put = originalPut; }
+  console.log("PASS: changed legacy source prevents publication and retains the newer original");
+
   // A load failure blocks editing; retry loads the existing collection instead of overwriting it.
   localStorage.clear();localStorage.setItem("comicbook-ai.locale", "en");
   setFactory();await saveProjectCollection([project]);
