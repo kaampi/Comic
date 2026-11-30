@@ -106,7 +106,13 @@ async function migrateLegacy(state: Session): Promise<AlbumCatalog | undefined> 
   const projects = decode(raw);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
   const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-  return state.storage.migrate(projects, fingerprint);
+  return state.storage.migrate(projects, fingerprint, async () => {
+    const latest = await readLegacyDatabase();
+    const latestRaw = latest.collection ?? localStorage.getItem(LEGACY_KEY);
+    if (latestRaw !== raw) {
+      throw new DOMException("Legacy albums changed during migration; preserve both versions and recover before retrying", "CollectionConflictError");
+    }
+  });
 }
 
 export async function loadProjectCollection(): Promise<ComicProject[]> {
