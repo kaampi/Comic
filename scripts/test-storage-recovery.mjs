@@ -78,6 +78,24 @@ try {
   await waitFor(()=>assert.ok(screen.getAllByRole("alert").some(alert=>alert.textContent.includes("has not overwritten"))));
   assert.equal(screen.getByLabelText("Album title").value,"Unsaved current tab","conflict keeps unsaved user edits visible for backup");
   assert.equal((await tabA.loadProjectCollection())[0].title,"Newer external album");
+  const emergencyDownloads=[];
+  const emergencyCreate=URL.createObjectURL,emergencyRevoke=URL.revokeObjectURL;
+  const emergencyClick=dom.window.HTMLAnchorElement.prototype.click;
+  try {
+    URL.createObjectURL=blob=>{emergencyDownloads.push(blob);return "blob:conflict-emergency";};
+    URL.revokeObjectURL=()=>{};
+    dom.window.HTMLAnchorElement.prototype.click=()=>{};
+    await appUser.click(screen.getByRole("button",{name:"Create emergency backup",exact:true}));
+    assert.equal(emergencyDownloads.length,1);
+    const emergency=parseAlbumBackup(JSON.parse(await emergencyDownloads[0].text()));
+    assert.equal(emergency.title,"Unsaved current tab");
+    assert.deepEqual(emergency.unplacedPanels,project.unplacedPanels);
+    assert.equal((await tabA.loadProjectCollection())[0].title,"Newer external album");
+  } finally {
+    URL.createObjectURL=emergencyCreate;
+    URL.revokeObjectURL=emergencyRevoke;
+    dom.window.HTMLAnchorElement.prototype.click=emergencyClick;
+  }
   cleanup();console.log("PASS: real app surfaces save conflicts, preserves unsaved text and keeps the newer external album intact");
 
   // Downloading recovery data is read-only, including when the primary record is corrupt.
